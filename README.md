@@ -40,12 +40,12 @@ actor Main
     end
 ```
 
-For HTML output, use `HtmlTemplate` to get automatic context-aware escaping:
+For HTML output, use `HTMLTemplate` to get automatic context-aware escaping:
 
 ```pony
 let template =
   try
-    HtmlTemplate.parse(
+    HTMLTemplate.parse(
       "<h1>{{ title }}</h1><p>{{ message }}</p>")?
   else
     env.err.print("Could not parse template")
@@ -113,7 +113,7 @@ See the [examples](examples/) directory for more.
   literal, `{{- x -}}` strips both. Useful for generating
   indentation-sensitive output (YAML, Python, Pony) without unwanted blank
   lines from control flow tags.
-* **HTML auto-escaping**: `HtmlTemplate` automatically escapes variable output
+* **HTML auto-escaping**: `HTMLTemplate` automatically escapes variable output
   based on HTML context — text content gets entity escaping, URL attributes get
   scheme filtering and percent-encoding, script contexts get JS string escaping,
   and so on.
