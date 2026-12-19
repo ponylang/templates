@@ -14,7 +14,7 @@ actor \nodoc\ Main is TestList
     test(_IfTest)
     test(_StmtParserTest)
 
-    // TemplateValues tests (Step 3)
+    // TemplateValues tests
     test(_TestTemplateValuesStore)
     test(_TestTemplateValuesParentChain)
     test(_TestTemplateValuesLookup)
@@ -29,7 +29,7 @@ actor \nodoc\ Main is TestList
     test.property(_PropTemplateValuesScopeFallthrough)
     test.property(_PropTemplateValuesScopeShadows)
 
-    // Parser tests (Step 4)
+    // Parser tests
     test.property(_PropValidPropParsesToPropNode)
     test.property(_PropValidPipeParsesToPipeNode)
     test.property(_PropValidLoopParsesToLoopNode)
@@ -42,7 +42,7 @@ actor \nodoc\ Main is TestList
     test(_TestParserKeywordAmbiguity)
     test.property(_PropLoopInIsAWholeName)
 
-    // Template parse error tests (Step 5)
+    // Template parse error tests
     test(_TestParseErrorUnclosedBlock)
     test(_TestParseErrorEndWithoutBlock)
     test(_TestParseErrorUnknownFilter)
@@ -52,7 +52,7 @@ actor \nodoc\ Main is TestList
     test(_TestParseErrorElseElseIf)
     test(_TestParserPipeNotInControlFlow)
 
-    // Template render tests (Step 6)
+    // Template render tests
     test.property(_PropLiteralIdentity)
     test.property(_PropRenderDeterminism)
     test.property(_PropVariableSubstitution)
@@ -209,7 +209,7 @@ actor \nodoc\ Main is TestList
     test(_TestRawWithBraces)
     test(_TestRawUnmatchedBraces)
 
-    // from_file test (Step 8)
+    // from_file test
     test(_TestFromFile)
 
     // HTML context state machine tests
@@ -320,9 +320,8 @@ primitive \nodoc\ _Generators
   fun valid_name(): Generator[String] =>
     """
     Generates valid identifier names matching [a-zA-Z_][a-zA-Z0-9_]{0,19},
-    including names that start with a keyword, such as `iffy`. The names
-    `elseif`, `else`, `end` and `raw` are excluded, because a statement that
-    is one of them alone is a keyword or an error.
+    including names that start with a keyword, such as `iffy`. Exclude
+    statement keywords and `raw` so each name works on its own in a tag.
     """
     Generators.frequency[String](
       [ as WeightedGenerator[String]:
@@ -330,7 +329,11 @@ primitive \nodoc\ _Generators
         (1, _keyword_prefixed_name()) ])
       .filter({(s: String): (String^, Bool) =>
         let usable =
-          (s != "elseif") and (s != "else") and (s != "end") and (s != "raw")
+          match s
+          | "if" | "ifnot" | "elseif" | "else" | "end" | "for"
+          | "include" | "extends" | "block" | "raw" => false
+          else true
+          end
         (consume s, usable)
       })
 
@@ -1131,26 +1134,29 @@ class \nodoc\ iso _TestParserKeywordAmbiguity is UnitTest
       _assert_prop(h, stmt)
     end
 
-    // `if`, `ifnot` and `for` open a block. One that stands alone, or whose
-    // arguments do not parse, starts an expression.
-    let bare: Array[String] val = ["if"; "ifnot"; "for"]
-    for stmt in bare.values() do
-      _assert_prop(h, stmt)
+    let keywords: Array[String] val =
+      ["if"; "ifnot"; "elseif"; "for"; "include"; "extends"; "block"]
+    for keyword in keywords.values() do
+      h.assert_error({() ? => _StmtParser.parse(keyword)? }, keyword)
+      h.assert_error({() ? => _StmtParser.parse(keyword + ".x")? }, keyword)
+      h.assert_error(
+        {() ? => _StmtParser.parse(keyword + " | upper")? }, keyword)
     end
-    h.assert_no_error({() ? =>
-      let p = _StmtParser.parse("ifnot.x")? as _PropNode
-      if (p.name != "ifnot") or (p.props.size() != 1) then error end
-      if p.props(0)? != "x" then error end
-    })
-    h.assert_no_error({() ? =>
-      let p = _StmtParser.parse("if | upper")? as _PipeNode
-      if (p.source as _PropNode).name != "if" then error end
-    })
 
-    // `elseif` needs a condition. Without one it is an error.
-    h.assert_error({() ? => _StmtParser.parse("elseif")? })
-    h.assert_error({() ? => _StmtParser.parse("elseif.x")? })
-    h.assert_error({() ? => _StmtParser.parse("elseif | upper")? })
+    h.assert_error({() ? =>
+      Template.parse("{{ extends }}{{ block c }}Hi{{ end }}")?
+    })
+    h.assert_error({() ? => HTMLTemplate.parse("{{ include.header }}")? })
+
+    _assert_prop(h, "in")
+    h.assert_no_error({() ? =>
+      let p = _StmtParser.parse("item.if")? as _PropNode
+      if p.props(0)? != "if" then error end
+    })
+    h.assert_no_error({() ? =>
+      let stmt = _StmtParser.parse("if include")? as _IfNode
+      if stmt.value.name != "include" then error end
+    })
 
     // `end` and `else` take no arguments, so text after either is an error.
     h.assert_error({() ? => _StmtParser.parse("end|upper")? })
@@ -2192,10 +2198,9 @@ class \nodoc\ iso _TestParserIncludeKeywordAmbiguity is UnitTest
   fun name(): String => "Parser: include keyword ambiguity"
 
   fun apply(h: TestHelper) =>
-    // bare "include" → _PropNode (no quoted string follows)
     h.assert_no_error({() ? =>
-      let p = _StmtParser.parse("include")? as _PropNode
-      if (p.name != "include") or (p.props.size() != 0) then error end
+      let stmt = _StmtParser.parse("include\"header\"")? as _IncludeNode
+      if stmt.name != "header" then error end
     })
 
     // "includefoo" → _PropNode (the name is not a keyword)
@@ -2418,22 +2423,15 @@ class \nodoc\ iso _TestParserExtendsBlockKeywordAmbiguity is UnitTest
   fun name(): String => "Parser: extends/block keyword ambiguity"
 
   fun apply(h: TestHelper) =>
-    // bare "extends" → _PropNode (no quoted string follows)
     h.assert_no_error({() ? =>
-      let p = _StmtParser.parse("extends")? as _PropNode
-      if (p.name != "extends") or (p.props.size() != 0) then error end
+      let stmt = _StmtParser.parse("extends\"base\"")? as _ExtendsNode
+      if stmt.name != "base" then error end
     })
 
     // "extendsfoo" → _PropNode (the name is not a keyword)
     h.assert_no_error({() ? =>
       let p = _StmtParser.parse("extendsfoo")? as _PropNode
       if (p.name != "extendsfoo") or (p.props.size() != 0) then error end
-    })
-
-    // bare "block" → _PropNode (no space + name follows)
-    h.assert_no_error({() ? =>
-      let p = _StmtParser.parse("block")? as _PropNode
-      if (p.name != "block") or (p.props.size() != 0) then error end
     })
 
     // "blockfoo" → _PropNode (the name is not a keyword)

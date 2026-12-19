@@ -154,40 +154,28 @@ primitive _StmtParser
 
   fun _parse_stmt(cursor: _Cursor): _StmtNode ? =>
     """
-    Parse a statement. The leading name of the statement selects its kind.
-
-    A statement whose leading name is `elseif`, `else` or `end` is a keyword
-    statement or an error. A statement whose leading name is another keyword
-    is a keyword statement when the rest parses as that keyword's arguments.
-    Any other statement is an expression, so `iffy` and a bare `if` are both
-    property references.
+    The first complete name selects the statement. A keyword with missing
+    or invalid arguments is a parse error. A longer name such as `iffy`
+    starts an expression.
     """
     cursor.skip_whitespace()
-
     let saved = cursor.pos()
     let name = try _parse_name(cursor)? else "" end
 
-    // These never fall back to an expression. A malformed `elseif` or `else`
-    // read as an expression would leave its `if` block balanced, so the
-    // template would parse with no error.
     match name
-    | "elseif" => return _parse_elseif_kw(cursor)?
-    | "else" => return _ElseNode
-    | "end" => return _EndNode
+    | "if" => _parse_if_kw(cursor)?
+    | "ifnot" => _parse_ifnot_kw(cursor)?
+    | "elseif" => _parse_elseif_kw(cursor)?
+    | "else" => _ElseNode
+    | "end" => _EndNode
+    | "for" => _parse_loop_kw(cursor)?
+    | "include" => _parse_include_kw(cursor)?
+    | "extends" => _parse_extends_kw(cursor)?
+    | "block" => _parse_block_kw(cursor)?
+    else
+      cursor.set_pos(saved)
+      _parse_expr(cursor)?
     end
-
-    try
-      match name
-      | "extends" => return _parse_extends_kw(cursor)?
-      | "ifnot" => return _parse_ifnot_kw(cursor)?
-      | "if" => return _parse_if_kw(cursor)?
-      | "for" => return _parse_loop_kw(cursor)?
-      | "include" => return _parse_include_kw(cursor)?
-      | "block" => return _parse_block_kw(cursor)?
-      end
-    end
-    cursor.set_pos(saved)
-    _parse_expr(cursor)?
 
   fun _parse_expr(cursor: _Cursor): _StmtNode ? =>
     """

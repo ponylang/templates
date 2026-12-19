@@ -71,6 +71,15 @@ See the [examples](examples/) directory for more.
 * **Variables**: `{{ some_var }}` is replaced with the variable's value. A value
   can be a `String` or a `TemplateValue`. A `TemplateValue` is either a `String`
   or a `Seq[TemplateValue]`.
+  Start a variable or property name with an ASCII letter or underscore.
+  After that, use ASCII letters, digits or underscores. Names are case-sensitive.
+  At the start of a statement, `if`, `ifnot`, `elseif`, `else`, `end`, `for`,
+  `include`, `extends` and `block` are reserved. A missing argument causes a
+  parse error. You can use a keyword after a dot (`{{ item.if }}`), as an
+  argument (`{{ if include }}`) or as part of a longer name (`{{ iffy }}`).
+  The word `in` separates the loop variable from the sequence in a `for` loop.
+  You can use `{{ in }}` as a variable. A standalone `{{ raw }}` opens a raw
+  block. In `{{ raw | upper }}`, `raw` is a variable.
 * **Properties**: `{{ some_var.prop }}` is replaced with value `some_var`'s
   property `prop`. Properties are part of `TemplateValue`: its constructor takes
   a `Map[String, TemplateValue]` that defines the value's properties.
@@ -79,7 +88,7 @@ See the [examples](examples/) directory for more.
   `{{ else }}` and `{{ elseif other_flag }}` branches.
 * **Negated conditionals**: `{{ ifnot flag }}...{{ end }}` renders content when
   the variable is absent or is an empty sequence. Supports `{{ else }}` and
-  `{{ elseif }}` branches.
+  `{{ elseif other_flag }}` branches.
 * **For loops**: `{{ for x in xs }}{{ x }} {{ end }}` iterates through the
   sequence `xs` and adds each element plus a space to the output.
 * **Filters**: `{{ name | upper }}` pipes a value through one or more
@@ -96,10 +105,12 @@ See the [examples](examples/) directory for more.
 * **Template inheritance**: A child template declares
   `{{ extends "base" }}` as its first statement and overrides named blocks
   defined in the base with `{{ block name }}...{{ end }}`. Base templates are
-  registered as partials via `TemplateContext`. Blocks not overridden render
+  registered as partials via `TemplateContext`. The space before the quoted
+  name is optional in both `include` and `extends`. Blocks not overridden render
   their default content from the base. Multi-level inheritance is supported.
-  Content outside `{{ block }}` definitions in a child template is silently
-  ignored. Circular extends chains are detected at parse time.
+  The parser checks statements outside block definitions in a child template,
+  but their output does not appear in the result. Circular extends chains
+  cause a parse error.
 * **Comments**: `{{! this is a comment }}` is ignored during rendering.
   Everything between `!` and `}}` is discarded. Trim markers work as expected:
   `{{!- comment -}}`.

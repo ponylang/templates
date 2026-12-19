@@ -14,12 +14,18 @@ Both types share the same template syntax. Templates are strings containing
 literal text interspersed with `{{ ... }}` blocks. Supported block types:
 
 * **Variable substitution**: `{{ name }}` or `{{ obj.prop }}`
+  Names start with an ASCII letter or underscore. The remaining characters
+  can be ASCII letters, digits or underscores. The first name in a statement
+  cannot refer to a variable if it is `if`, `ifnot`, `elseif`, `else`, `end`,
+  `for`, `include`, `extends` or `block`. For example, `{{ include }}` causes
+  a parse error, but `{{ item.include }}` reads a property. A standalone
+  `{{ raw }}` opens a raw block.
 * **Conditionals**: `{{ if flag }}...{{ end }}`, with optional
   `{{ else }}` and `{{ elseif other }}` branches. Truthy when the variable
   exists and, for sequences, is non-empty.
 * **Negated conditionals**: `{{ ifnot flag }}...{{ end }}`, renders when
   the variable is absent or is an empty sequence; supports `{{ else }}`
-  and `{{ elseif }}`
+  and `{{ elseif other }}`
 * **Loops**: `{{ for item in items }}...{{ end }}`
 * **Filters**: `{{ name | upper }}` pipes a value through one or more
   filters. Filters are chained left-to-right:
@@ -38,8 +44,9 @@ literal text interspersed with `{{ ... }}` blocks. Supported block types:
   defined in the base with `{{ block name }}...{{ end }}`. Base templates are
   registered as partials via `TemplateContext`. Blocks not overridden render
   their default content from the base. Multi-level inheritance is supported.
-  Content outside `{{ block }}` definitions in a child template is silently
-  ignored. Circular extends chains are detected at parse time.
+  The parser checks statements outside block definitions in a child template,
+  but their output does not appear in the result. Circular extends chains
+  cause a parse error.
 * **Whitespace trimming**: `{{-` strips trailing whitespace from the preceding
   literal, `-}}` strips leading whitespace from the following literal. Either
   or both can be used independently: `{{- x -}}`. Whitespace includes spaces,
