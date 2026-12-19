@@ -194,6 +194,7 @@ actor \nodoc\ Main is TestList
     test.property(_PropRawBlockContentIdentity)
     test.property(_PropRawBlockSurroundingLiteralsPreserved)
     test(_TestRawBasic)
+    test(_TestRawOpener)
     test(_TestRawWithTrim)
     test(_TestRawWithTemplateDelimiters)
     test(_TestRawInsideIf)
@@ -3356,6 +3357,30 @@ class \nodoc\ iso _TestRawBasic is UnitTest
       "{{ name }}",
       Template.parse("{{raw}}{{ name }}{{end}}")?
         .render(TemplateValues)?)
+
+class \nodoc\ iso _TestRawOpener is UnitTest
+  fun name(): String => "Raw: only a complete raw tag opens a block"
+
+  fun apply(h: TestHelper) ? =>
+    let v = TemplateValues
+    v("raw") = "abc"
+    v("a") = "yes"
+    let source = "{{ raw | upper }} and {{ if a }}yes{{ end }}"
+    h.assert_eq[String]("ABC and yes", Template.parse(source)?.render(v)?)
+    h.assert_eq[String]("ABC and yes", HTMLTemplate.parse(source)?.render(v)?)
+    h.assert_eq[String]("ABC", Template.parse("{{ raw|upper }}")?.render(v)?)
+    h.assert_eq[String](
+      "{{ a }}",
+      Template.parse("{{-\traw\t-}}  {{ a }}{{end}}")?.render(v)?)
+    h.assert_eq[String]("{{raw ", Template.parse("{{raw ")?.render(v)?)
+    h.assert_eq[String]("abc", Template.parse("{{ raw \n}}")?.render(v)?)
+    h.assert_eq[String]("abc", Template.parse("{{ raw\n}}")?.render(v)?)
+    h.assert_error({() ? => Template.parse("{{ raw x }}A{{end}}")? })
+    h.assert_error({() ? => Template.parse("{{ raw-html }}A{{end}}")? })
+    h.assert_error({() ? => Template.parse("{{ raw - }}A{{end}}")? })
+    h.assert_error({() ? =>
+      Template.parse("{{raw}x}}A{{end}}")?
+    })
 
 class \nodoc\ iso _TestRawWithTrim is UnitTest
   fun name(): String => "Raw: trim markers on raw/end tags"
