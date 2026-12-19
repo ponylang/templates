@@ -6,6 +6,7 @@ All notable changes to this project will be documented in this file. This projec
 
 ### Fixed
 
+- Fix variable names that start with a keyword ([PR #117](https://github.com/ponylang/templates/pull/117))
 
 ### Added
 
