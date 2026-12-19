@@ -207,6 +207,7 @@ actor \nodoc\ Main is TestList
     test(_TestRawUnclosed)
     test(_TestRawMinimal)
     test(_TestRawWithBraces)
+    test(_TestRawUnmatchedBraces)
 
     // from_file test (Step 8)
     test(_TestFromFile)
@@ -3561,6 +3562,21 @@ class \nodoc\ iso _TestRawWithBraces is UnitTest
       "{{ for i in items }}{{ i }}",
       Template.parse("{{raw}}{{ for i in items }}{{ i }}{{end}}")?
         .render(TemplateValues)?)
+
+class \nodoc\ iso _TestRawUnmatchedBraces is UnitTest
+  fun name(): String => "Raw: unmatched braces do not hide the first end"
+
+  fun apply(h: TestHelper) ? =>
+    let v = TemplateValues
+    v("show") = "yes"
+    h.assert_eq[String](
+      "{{ x ", Template.parse("{{raw}}{{ x {{end}}")?.render(v)?)
+    h.assert_eq[String]("{", Template.parse("{{raw}}{{{end}}")?.render(v)?)
+    let source = "{{if show}}{{raw}}{{ x {{end}}{{show}}{{end}}"
+    h.assert_eq[String]("{{ x yes", Template.parse(source)?.render(v)?)
+    h.assert_eq[String](
+      "{{ x!",
+      HTMLTemplate.parse("{{raw}}{{ x  {{- end -}}  !")?.render(v)?)
 
 class \nodoc\ iso _TestFromFile is UnitTest
   fun name(): String => "Template from_file"

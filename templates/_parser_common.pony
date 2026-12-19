@@ -472,10 +472,10 @@ primitive _ParserCommon
     """
     var search = from
     while search < source.size().isize() do
-      let open_pos =
-        source.find("{{" where offset = search)?
-      let close_pos =
-        source.find("}}" where offset = open_pos + 2)?
+      let first_open = source.find("{{" where offset = search)?
+      let close_pos = source.find("}}" where offset = first_open + 2)?
+      // Earlier opening braces can be literal raw content, as in {{{end}}.
+      let open_pos = source.rfind("{{" where offset = close_pos - 1)?
 
       // Extract content between {{ and }}
       let lt =
