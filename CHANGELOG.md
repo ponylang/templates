@@ -7,6 +7,7 @@ All notable changes to this project will be documented in this file. This projec
 ### Fixed
 
 - Fix variable names that start with a keyword ([PR #117](https://github.com/ponylang/templates/pull/117))
+- Require a complete raw tag to open a raw block ([PR #124](https://github.com/ponylang/templates/pull/124))
 
 ### Added
 
