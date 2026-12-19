@@ -129,20 +129,6 @@ class _Cursor
       end
     end
 
-  fun ref try_consume(prefix: String): Bool =>
-    let remaining = _data.size() - _pos
-    if remaining < prefix.size() then return false end
-    var i: USize = 0
-    try
-      while i < prefix.size() do
-        if _data(_pos + i)? != prefix(i)? then return false end
-        i = i + 1
-      end
-    else return false
-    end
-    _pos = _pos + prefix.size()
-    true
-
   fun ref try_consume_char(c: U8): Bool =>
     try
       if _data(_pos)? == c then
@@ -167,73 +153,40 @@ primitive _StmtParser
     result
 
   fun _parse_stmt(cursor: _Cursor): _StmtNode ? =>
+    """
+    Parse a statement. The leading name of the statement selects its kind.
+
+    A statement whose leading name is `elseif`, `else` or `end` is a keyword
+    statement or an error. A statement whose leading name is another keyword
+    is a keyword statement when the rest parses as that keyword's arguments.
+    Any other statement is an expression, so `iffy` and a bare `if` are both
+    property references.
+    """
     cursor.skip_whitespace()
 
-    // Try keywords in PEG priority order.
-    // Keywords with required arguments use cursor reset for backtracking.
-    // Terminal keywords (else, end) return directly.
-
-    // extends
     let saved = cursor.pos()
-    if cursor.try_consume("extends") then
-      try return _parse_extends_kw(cursor)?
-      else cursor.set_pos(saved)
+    let name = try _parse_name(cursor)? else "" end
+
+    // These never fall back to an expression. A malformed `elseif` or `else`
+    // read as an expression would leave its `if` block balanced, so the
+    // template would parse with no error.
+    match name
+    | "elseif" => return _parse_elseif_kw(cursor)?
+    | "else" => return _ElseNode
+    | "end" => return _EndNode
+    end
+
+    try
+      match name
+      | "extends" => return _parse_extends_kw(cursor)?
+      | "ifnot" => return _parse_ifnot_kw(cursor)?
+      | "if" => return _parse_if_kw(cursor)?
+      | "for" => return _parse_loop_kw(cursor)?
+      | "include" => return _parse_include_kw(cursor)?
+      | "block" => return _parse_block_kw(cursor)?
       end
     end
-
-    // ifnot (must come before if)
-    if cursor.try_consume("ifnot") then
-      try return _parse_ifnot_kw(cursor)?
-      else cursor.set_pos(saved)
-      end
-    end
-
-    // if
-    if cursor.try_consume("if") then
-      try return _parse_if_kw(cursor)?
-      else cursor.set_pos(saved)
-      end
-    end
-
-    // for
-    if cursor.try_consume("for") then
-      try return _parse_loop_kw(cursor)?
-      else cursor.set_pos(saved)
-      end
-    end
-
-    // include
-    if cursor.try_consume("include") then
-      try return _parse_include_kw(cursor)?
-      else cursor.set_pos(saved)
-      end
-    end
-
-    // block
-    if cursor.try_consume("block") then
-      try return _parse_block_kw(cursor)?
-      else cursor.set_pos(saved)
-      end
-    end
-
-    // elseif
-    if cursor.try_consume("elseif") then
-      try return _parse_elseif_kw(cursor)?
-      else cursor.set_pos(saved)
-      end
-    end
-
-    // else (terminal)
-    if cursor.try_consume("else") then
-      return _ElseNode
-    end
-
-    // end (terminal)
-    if cursor.try_consume("end") then
-      return _EndNode
-    end
-
-    // Fall through to expression
+    cursor.set_pos(saved)
     _parse_expr(cursor)?
 
   fun _parse_expr(cursor: _Cursor): _StmtNode ? =>
@@ -406,7 +359,7 @@ primitive _StmtParser
     cursor.skip_whitespace()
     let target = _parse_name(cursor)?
     cursor.skip_whitespace()
-    if not cursor.try_consume("in") then error end
+    if _parse_name(cursor)? != "in" then error end
     cursor.skip_whitespace()
     let source = _parse_prop(cursor)?
     _LoopNode(consume target, source)
