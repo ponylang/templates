@@ -40,6 +40,7 @@ actor \nodoc\ Main is TestList
     test(_TestParserNodeFields)
     test(_TestParserPipeNodeFields)
     test(_TestParserKeywordAmbiguity)
+    test.property(_PropLoopInIsAWholeName)
 
     // Template parse error tests (Step 5)
     test(_TestParseErrorUnclosedBlock)
@@ -56,6 +57,7 @@ actor \nodoc\ Main is TestList
     test.property(_PropRenderDeterminism)
     test.property(_PropVariableSubstitution)
     test.property(_PropMissingVariableRendersEmpty)
+    test(_TestRenderKeywordPrefixedNames)
     test(_TestRenderNestedLoop)
     test(_TestRenderLoopWithIf)
     test(_TestRenderIfWithSequence)
@@ -316,11 +318,23 @@ primitive \nodoc\ _Generators
   fun valid_name(): Generator[String] =>
     """
     Generates valid identifier names matching [a-zA-Z_][a-zA-Z0-9_]{0,19},
-    filtered to exclude names that parse as keywords:
-    - Names starting with "end" (parse as _EndNode or error)
-    - Names starting with "if" + alpha/underscore (parse as _IfNode or
-      _IfNotNode)
-    - Names starting with "else" (parse as _ElseNode, _ElseIfNode, or error)
+    including names that start with a keyword, such as `iffy`. The names
+    `elseif`, `else`, `end` and `raw` are excluded, because a statement that
+    is one of them alone is a keyword or an error.
+    """
+    Generators.frequency[String](
+      [ as WeightedGenerator[String]:
+        (3, _uniform_name())
+        (1, _keyword_prefixed_name()) ])
+      .filter({(s: String): (String^, Bool) =>
+        let usable =
+          (s != "elseif") and (s != "else") and (s != "end") and (s != "raw")
+        (consume s, usable)
+      })
+
+  fun _uniform_name(): Generator[String] =>
+    """
+    Generates [a-zA-Z_][a-zA-Z0-9_]{0,19} with each character chosen uniformly.
     """
     let first = _alpha_chars()
     let rest = _alnum_chars()
@@ -337,41 +351,29 @@ primitive \nodoc\ _Generators
           end
           consume s
       end)
-      .filter({(s: String): (String^, Bool) =>
-        // Reject names starting with "end"
-        if s.at("end", 0) then return (consume s, false) end
-        // Reject names starting with "else" (parses as _ElseNode or
-        // _ElseIfNode)
-        if s.at("else", 0) then return (consume s, false) end
-        // Reject names starting with "if" + alpha/underscore
-        if (s.size() >= 3) and s.at("if", 0) then
-          try
-            let c = s(2)?
-            if ((c >= 'a') and (c <= 'z')) or
-              ((c >= 'A') and (c <= 'Z')) or
-              (c == '_')
-            then
-              return (consume s, false)
-            end
+
+  fun _keyword_prefixed_name(): Generator[String] =>
+    """
+    Generates a keyword followed by 1-8 name characters, such as `iffy` or
+    `ending`. Each result is a valid identifier.
+    """
+    let keywords: Array[String] val =
+      [ "extends"; "ifnot"; "if"; "for"; "include"; "block"; "elseif"
+        "else"; "end"; "raw"; "in" ]
+    let rest = _alnum_chars()
+    Generator[String](
+      object is GenObj[String]
+        fun generate(rnd: Randomness): String^ =>
+          let s = recover iso String end
+          try s.append(keywords(rnd.usize(0, keywords.size() - 1))?) end
+          let len = rnd.usize(1, 8)
+          var i: USize = 0
+          while i < len do
+            try s.push(rest(rnd.usize(0, rest.size() - 1))?) end
+            i = i + 1
           end
-        end
-        // Reject "raw" exactly (reserved keyword for raw blocks)
-        if s == "raw" then return (consume s, false) end
-        // Reject names starting with "block" + alpha/underscore
-        // (parses as _BlockNode, same as "iffy" → _IfNode)
-        if (s.size() >= 6) and s.at("block", 0) then
-          try
-            let c = s(5)?
-            if ((c >= 'a') and (c <= 'z')) or
-              ((c >= 'A') and (c <= 'Z')) or
-              (c == '_')
-            then
-              return (consume s, false)
-            end
-          end
-        end
-        (consume s, true)
-      })
+          consume s
+      end)
 
   fun valid_prop_stmt(): Generator[String] =>
     """
@@ -1115,79 +1117,73 @@ class \nodoc\ iso _TestParserKeywordAmbiguity is UnitTest
   fun name(): String => "Parser: keyword ambiguity behavior"
 
   fun apply(h: TestHelper) =>
-    // "end" → _EndNode
+    // A keyword is the whole leading name of a statement.
     h.assert_no_error({() ? => _StmtParser.parse("end")? as _EndNode })
+    h.assert_no_error({() ? => _StmtParser.parse("else")? as _ElseNode })
 
-    // "endgame" → error (end prefix matches, pos < expected_pos)
-    h.assert_error({() ? => _StmtParser.parse("endgame")? })
+    // A name that starts with a keyword parses as a property reference.
+    let prefixed: Array[String] val =
+      [ "endgame"; "end_"; "elsewhere"; "else1"; "iffy"; "if_x"; "if9"
+        "ifnotx"; "ifnotempty"; "ifnotemptyxyz"; "elseiffoo"; "forsale" ]
+    for stmt in prefixed.values() do
+      _assert_prop(h, stmt)
+    end
 
-    // "iffy" → _IfNode(value=_PropNode("fy"))
+    // `if`, `ifnot` and `for` open a block. One that stands alone, or whose
+    // arguments do not parse, starts an expression.
+    let bare: Array[String] val = ["if"; "ifnot"; "for"]
+    for stmt in bare.values() do
+      _assert_prop(h, stmt)
+    end
     h.assert_no_error({() ? =>
-      match _StmtParser.parse("iffy")?
-      | let i: _IfNode =>
-        if i.value.name != "fy" then error end
-      else error
-      end
+      let p = _StmtParser.parse("ifnot.x")? as _PropNode
+      if (p.name != "ifnot") or (p.props.size() != 1) then error end
+      if p.props(0)? != "x" then error end
+    })
+    h.assert_no_error({() ? =>
+      let p = _StmtParser.parse("if | upper")? as _PipeNode
+      if (p.source as _PropNode).name != "if" then error end
     })
 
-    // "ifnotemptyxyz" → _IfNotNode(value=_PropNode("emptyxyz"))
+    // `elseif` needs a condition. Without one it is an error.
+    h.assert_error({() ? => _StmtParser.parse("elseif")? })
+    h.assert_error({() ? => _StmtParser.parse("elseif.x")? })
+    h.assert_error({() ? => _StmtParser.parse("elseif | upper")? })
+
+    // `end` and `else` take no arguments, so text after either is an error.
+    h.assert_error({() ? => _StmtParser.parse("end|upper")? })
+    h.assert_error({() ? => _StmtParser.parse("else|upper")? })
+
+    // The `for` and `in` of a loop are whole names.
+    h.assert_error({() ? => _StmtParser.parse("forx in xs")? })
+    h.assert_error({() ? => _StmtParser.parse("for_x in y")? })
+    h.assert_error({() ? => _StmtParser.parse("for x iny")? })
+    h.assert_error({() ? => _StmtParser.parse("for x inventory")? })
     h.assert_no_error({() ? =>
-      match _StmtParser.parse("ifnotemptyxyz")?
-      | let i: _IfNotNode =>
-        if i.value.name != "emptyxyz" then error end
-      else error
-      end
+      let l = _StmtParser.parse("for x in inventory")? as _LoopNode
+      if (l.target != "x") or (l.source.name != "inventory") then error end
     })
 
-    // "ifnotx" → _IfNotNode(value=_PropNode("x"))
-    h.assert_no_error({() ? =>
-      match _StmtParser.parse("ifnotx")?
-      | let i: _IfNotNode =>
-        if i.value.name != "x" then error end
-      else error
-      end
-    })
+  fun _assert_prop(h: TestHelper, stmt: String) =>
+    h.assert_no_error(
+      {() ? =>
+        let p = _StmtParser.parse(stmt)? as _PropNode
+        if (p.name != stmt) or (p.props.size() != 0) then error end
+      },
+      stmt)
 
-    // "for" → _PropNode(name="for") (keyword rule fails, falls through)
-    h.assert_no_error({() ? =>
-      _StmtParser.parse("for")? as _PropNode
-    })
+class \nodoc\ iso _PropLoopInIsAWholeName is Property[(String, String)]
+  fun name(): String => "Parser: loop `in` joined to the source name errors"
 
-    // "if" → _PropNode(name="if") (keyword rule fails, falls through)
-    h.assert_no_error({() ? =>
-      _StmtParser.parse("if")? as _PropNode
-    })
+  fun gen(): Generator[(String, String)] =>
+    Generators.zip2[String, String](
+      _Generators.valid_name(),
+      _Generators.valid_name())
 
-    // "ifnot" → _IfNode(value=_PropNode("not"))
-    h.assert_no_error({() ? =>
-      match _StmtParser.parse("ifnot")?
-      | let i: _IfNode =>
-        if i.value.name != "not" then error end
-      else error
-      end
-    })
-
-    // "ifnotempty" → _IfNotNode(value=_PropNode("empty"))
-    // (ifnot rule matches before if rule, consuming "ifnot" + "empty")
-    h.assert_no_error({() ? =>
-      match _StmtParser.parse("ifnotempty")?
-      | let i: _IfNotNode =>
-        if i.value.name != "empty" then error end
-      else error
-      end
-    })
-
-    // "elseiffoo" → _ElseIfNode(value=_PropNode("foo"))
-    h.assert_no_error({() ? =>
-      match _StmtParser.parse("elseiffoo")?
-      | let ei: _ElseIfNode =>
-        if ei.value.name != "foo" then error end
-      else error
-      end
-    })
-
-    // "elsewhere" → error (else matches, "where" is leftover → pos < expected)
-    h.assert_error({() ? => _StmtParser.parse("elsewhere")? })
+  fun ref property(sample: (String, String), h: PropertyHelper) =>
+    (let target, let source) = sample
+    let stmt: String val = "for " + target + " in" + source
+    h.assert_error({() ? => _StmtParser.parse(stmt)? }, stmt)
 
 class \nodoc\ iso _TestParseErrorUnclosedBlock is UnitTest
   fun name(): String => "Template parse error: unclosed block"
@@ -1264,6 +1260,11 @@ class \nodoc\ iso _TestParseErrorElseElseIf is UnitTest
 
     // elseif at top level
     h.assert_error({() ? => Template.parse("{{ elseif x }}")? })
+
+    // elseif with no condition
+    h.assert_error({() ? =>
+      Template.parse("{{ if a }}A{{ elseif }}B{{ end }}")?
+    })
 
     // Double else
     h.assert_error({() ? =>
@@ -1377,6 +1378,66 @@ class \nodoc\ iso _PropMissingVariableRendersEmpty is Property[String]
     let source: String val = "{{ " + n + " }}"
     let template = Template.parse(source)?
     h.assert_eq[String]("", template.render(TemplateValues)?)
+
+class \nodoc\ iso _TestRenderKeywordPrefixedNames is UnitTest
+  fun name(): String => "Render: names that start with a keyword"
+
+  fun apply(h: TestHelper) =>
+    let names: Array[String] val =
+      [ "iffy"; "ifnotable"; "elseifoo"; "elsewhere"; "elsewhat"; "ending"
+        "blocklist"; "forsale"; "includefoo"; "extendsfoo"; "rawdata"
+        "inner" ]
+    for n in names.values() do
+      let values = TemplateValues
+      values(n) = "v"
+      _assert_renders(h, "[{{ " + n + " }}]", values, "[v]")
+    end
+
+    let values = TemplateValues
+    values("iffy") = "world"
+    values("a") = "yes"
+    values("elsewise") = "E"
+    values("elseifoo") = "F"
+    values("ending") = "G"
+    values("items") = TemplateValue([TemplateValue("1"); TemplateValue("2")])
+
+    _assert_renders(h, "Hi {{ iffy }} there", values, "Hi world there")
+
+    // Inside a block, a name that starts with `else`, `elseif` or `end` does
+    // not start a branch or close the block.
+    _assert_renders(h, "{{ if a }}x{{ elsewise }}y{{ end }}", values, "xEy")
+    _assert_renders(h, "{{ if a }}x{{ elseifoo }}y{{ end }}", values, "xFy")
+    _assert_renders(
+      h, "{{ for item in items }}[{{ ending }}]{{ end }}", values, "[G][G]")
+
+    // `iffy` opens no block, so this `end` has no block to close.
+    h.assert_error({() ? =>
+      Template.parse("Hi {{ iffy }} there {{ end }}")?
+    })
+    h.assert_error({() ? => Template.parse("{{ ifnotable }}x{{ end }}")? })
+    h.assert_error({() ? => Template.parse("{{ blocklist }}x{{ end }}")? })
+
+    try
+      let html_values = TemplateValues
+      html_values("iffy") = "<b>&"
+      let t = HTMLTemplate.parse("<p>{{ iffy }}</p>")?
+      h.assert_eq[String]("<p>&lt;b&gt;&amp;</p>", t.render(html_values)?)
+    else
+      h.fail("unexpected error from HTMLTemplate")
+    end
+
+  fun _assert_renders(
+    h: TestHelper,
+    source: String,
+    values: TemplateValues box,
+    expected: String)
+  =>
+    try
+      let template = Template.parse(source)?
+      h.assert_eq[String](expected, template.render(values)?, source)
+    else
+      h.fail("unexpected error: " + source)
+    end
 
 class \nodoc\ iso _TestRenderNestedLoop is UnitTest
   fun name(): String => "Render: nested for loops"
@@ -2131,12 +2192,14 @@ class \nodoc\ iso _TestParserIncludeKeywordAmbiguity is UnitTest
   fun apply(h: TestHelper) =>
     // bare "include" → _PropNode (no quoted string follows)
     h.assert_no_error({() ? =>
-      _StmtParser.parse("include")? as _PropNode
+      let p = _StmtParser.parse("include")? as _PropNode
+      if (p.name != "include") or (p.props.size() != 0) then error end
     })
 
-    // "includefoo" → _PropNode (no space + quote)
+    // "includefoo" → _PropNode (the name is not a keyword)
     h.assert_no_error({() ? =>
-      _StmtParser.parse("includefoo")? as _PropNode
+      let p = _StmtParser.parse("includefoo")? as _PropNode
+      if (p.name != "includefoo") or (p.props.size() != 0) then error end
     })
 
 class \nodoc\ iso _TestParseErrorMissingPartial is UnitTest
@@ -2355,26 +2418,26 @@ class \nodoc\ iso _TestParserExtendsBlockKeywordAmbiguity is UnitTest
   fun apply(h: TestHelper) =>
     // bare "extends" → _PropNode (no quoted string follows)
     h.assert_no_error({() ? =>
-      _StmtParser.parse("extends")? as _PropNode
+      let p = _StmtParser.parse("extends")? as _PropNode
+      if (p.name != "extends") or (p.props.size() != 0) then error end
     })
 
-    // "extendsfoo" → _PropNode (no space + quote)
+    // "extendsfoo" → _PropNode (the name is not a keyword)
     h.assert_no_error({() ? =>
-      _StmtParser.parse("extendsfoo")? as _PropNode
+      let p = _StmtParser.parse("extendsfoo")? as _PropNode
+      if (p.name != "extendsfoo") or (p.props.size() != 0) then error end
     })
 
     // bare "block" → _PropNode (no space + name follows)
     h.assert_no_error({() ? =>
-      _StmtParser.parse("block")? as _PropNode
+      let p = _StmtParser.parse("block")? as _PropNode
+      if (p.name != "block") or (p.props.size() != 0) then error end
     })
 
-    // "blockfoo" → _BlockNode("foo") (like "iffy" → _IfNode)
+    // "blockfoo" → _PropNode (the name is not a keyword)
     h.assert_no_error({() ? =>
-      match _StmtParser.parse("blockfoo")?
-      | let blk: _BlockNode =>
-        if blk.name != "foo" then error end
-      else error
-      end
+      let p = _StmtParser.parse("blockfoo")? as _PropNode
+      if (p.name != "blockfoo") or (p.props.size() != 0) then error end
     })
 
 class \nodoc\ iso _TestParseErrorExtendsNotFirst is UnitTest
