@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file. This project adheres to [Semantic Versioning](http://semver.org/) and [Keep a CHANGELOG](http://keepachangelog.com/).
 
-## [unreleased] - unreleased
+## [0.6.1] - 2026-12-19
 
 ### Fixed
 
@@ -10,12 +10,6 @@ All notable changes to this project will be documented in this file. This projec
 - Require a complete raw tag to open a raw block ([PR #124](https://github.com/ponylang/templates/pull/124))
 - Close raw blocks at the first end tag after unmatched braces ([PR #126](https://github.com/ponylang/templates/pull/126))
 - Reject statement keywords with missing arguments ([PR #127](https://github.com/ponylang/templates/pull/127))
-
-### Added
-
-
-### Changed
-
 
 ## [0.6.0] - 2026-09-30
 
