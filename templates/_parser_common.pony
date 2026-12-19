@@ -444,43 +444,21 @@ primitive _ParserCommon
     start_pos: ISize
   ): Bool =>
     """
-    Check whether the `{{ }}` block starting at `start_pos` is a raw
-    block opener. Peeks past `{{`, optional `-` trim marker, and
-    optional whitespace to see if the next content is the `raw` keyword
-    followed by a word boundary (space, tab, `-`, or `}`).
+    Only a complete raw tag opens a block. A longer expression such as
+    `{{ raw | upper }}` uses the variable named `raw`.
     """
-    var i = (start_pos + 2).usize()
-    let limit = source.size()
-    // Skip optional trim marker
-    try if source(i)? == '-' then i = i + 1 end end
-    // Skip whitespace
-    while i < limit do
-      try
-        let c = source(i)?
-        if (c == ' ') or (c == '\t') then i = i + 1
-        else break
-        end
-      else return false
-      end
+    let cursor = _Cursor(source)
+    cursor.set_pos((start_pos + 2).usize())
+    cursor.try_consume_char('-')
+    cursor.skip_whitespace()
+    if not (cursor.try_consume_char('r') and
+      cursor.try_consume_char('a') and cursor.try_consume_char('w'))
+    then
+      return false
     end
-    // Check for "raw" keyword
-    if (i + 3) > limit then return false end
-    try
-      if (source(i)? != 'r') or
-        (source(i + 1)? != 'a') or
-        (source(i + 2)? != 'w')
-      then
-        return false
-      end
-    else return false
-    end
-    // Check word boundary: next char must be space, tab, -, or }
-    if (i + 3) == limit then return false end
-    try
-      let c = source(i + 3)?
-      (c == ' ') or (c == '\t') or (c == '-') or (c == '}')
-    else false
-    end
+    cursor.skip_whitespace()
+    cursor.try_consume_char('-')
+    cursor.try_consume_char('}') and cursor.try_consume_char('}')
 
   fun _find_raw_end(
     source: String,
