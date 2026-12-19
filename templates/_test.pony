@@ -4275,19 +4275,17 @@ class \nodoc\ iso _PropHTMLTemplateEscapesInText is Property[String]
   fun gen(): Generator[String] =>
     Generators.ascii(1, 50)
 
-  fun property(arg1: String, h: PropertyHelper) =>
-    try
-      let t = HTMLTemplate.parse("<p>{{ x }}</p>")?
-      let v = TemplateValues
-      v("x") = arg1
-      let result = t.render(v)?
-      // Strip the known wrapper to get just the escaped content
-      let inner: String val = result.substring(3, result.size().isize() - 4)
-      for c in inner.values() do
-        match c
-        | '<' => h.fail("unescaped < in output")
-        | '>' => h.fail("unescaped > in output")
-        end
+  fun property(arg1: String, h: PropertyHelper) ? =>
+    let t = HTMLTemplate.parse("<p>{{ x }}</p>")?
+    let v = TemplateValues
+    v("x") = arg1
+    let result = t.render(v)?
+    // Strip the known wrapper to get just the escaped content
+    let inner: String val = result.substring(3, result.size().isize() - 4)
+    for c in inner.values() do
+      match c
+      | '<' => h.fail("unescaped < in output")
+      | '>' => h.fail("unescaped > in output")
       end
     end
 
@@ -4557,29 +4555,27 @@ class \nodoc\ iso _PropRenderSplitRoundtrip
       Generators.ascii(0, 30),
       {(n1, n2, value) => (n1, n2, value) })
 
-  fun property(arg1: (String, String, String), h: PropertyHelper) =>
+  fun property(arg1: (String, String, String), h: PropertyHelper) ? =>
     (let n1, let n2, let value) = arg1
     if n1 == n2 then return end
-    try
-      let t =
-        Template.parse(
-  "pre{{ " + n1 + " }}mid{{ " + n2 + " }}post")?
-      let v = TemplateValues
-      v(n1) = value
-      v(n2) = value + "2"
-      let rendered = t.render(v)?
-      (let s, let d) = t.render_split(v)?
-      let recombined =
-        recover val
-        let buf = String
-        for (i, stat) in s.pairs() do
-          buf.append(stat)
-          try buf.append(d(i)?) end
-        end
-        buf
+    let t =
+      Template.parse(
+        "pre{{ " + n1 + " }}mid{{ " + n2 + " }}post")?
+    let v = TemplateValues
+    v(n1) = value
+    v(n2) = value + "2"
+    let rendered = t.render(v)?
+    (let s, let d) = t.render_split(v)?
+    let recombined =
+      recover val
+      let buf = String
+      for (i, stat) in s.pairs() do
+        buf.append(stat)
+        if i < d.size() then buf.append(d(i)?) end
       end
-      h.assert_eq[String](rendered, recombined)
+      buf
     end
+    h.assert_eq[String](rendered, recombined)
 
 class \nodoc\ iso _PropRenderSplitInterleaving
   is Property[(String, String, String)]
@@ -4596,19 +4592,17 @@ class \nodoc\ iso _PropRenderSplitInterleaving
       Generators.ascii(0, 30),
       {(n1, n2, value) => (n1, n2, value) })
 
-  fun property(arg1: (String, String, String), h: PropertyHelper) =>
+  fun property(arg1: (String, String, String), h: PropertyHelper) ? =>
     (let n1, let n2, let value) = arg1
     if n1 == n2 then return end
-    try
-      let t =
-        Template.parse(
-  "pre{{ " + n1 + " }}mid{{ " + n2 + " }}post")?
-      let v = TemplateValues
-      v(n1) = value
-      v(n2) = value
-      (let s, let d) = t.render_split(v)?
-      h.assert_eq[USize](d.size() + 1, s.size())
-    end
+    let t =
+      Template.parse(
+        "pre{{ " + n1 + " }}mid{{ " + n2 + " }}post")?
+    let v = TemplateValues
+    v(n1) = value
+    v(n2) = value
+    (let s, let d) = t.render_split(v)?
+    h.assert_eq[USize](d.size() + 1, s.size())
 
 class \nodoc\ iso _PropHTMLRenderSplitRoundtrip
   is Property[(String, String, String)]
@@ -4625,29 +4619,27 @@ class \nodoc\ iso _PropHTMLRenderSplitRoundtrip
       Generators.ascii(0, 30),
       {(n1, n2, value) => (n1, n2, value) })
 
-  fun property(arg1: (String, String, String), h: PropertyHelper) =>
+  fun property(arg1: (String, String, String), h: PropertyHelper) ? =>
     (let n1, let n2, let value) = arg1
     if n1 == n2 then return end
-    try
-      let t =
-        HTMLTemplate.parse(
-  "<p>{{ " + n1 + " }}</p><p>{{ " + n2 + " }}</p>")?
-      let v = TemplateValues
-      v(n1) = value
-      v(n2) = value + "2"
-      let rendered = t.render(v)?
-      (let s, let d) = t.render_split(v)?
-      let recombined =
-        recover val
-        let buf = String
-        for (i, stat) in s.pairs() do
-          buf.append(stat)
-          try buf.append(d(i)?) end
-        end
-        buf
+    let t =
+      HTMLTemplate.parse(
+        "<p>{{ " + n1 + " }}</p><p>{{ " + n2 + " }}</p>")?
+    let v = TemplateValues
+    v(n1) = value
+    v(n2) = value + "2"
+    let rendered = t.render(v)?
+    (let s, let d) = t.render_split(v)?
+    let recombined =
+      recover val
+      let buf = String
+      for (i, stat) in s.pairs() do
+        buf.append(stat)
+        if i < d.size() then buf.append(d(i)?) end
       end
-      h.assert_eq[String](rendered, recombined)
+      buf
     end
+    h.assert_eq[String](rendered, recombined)
 
 class \nodoc\ iso _CountingSink is TemplateSink
   """
